@@ -410,7 +410,7 @@ func (r *Repository) exportEnvironmentFile(ctx context.Context, env *environment
 		return fmt.Errorf("file path must be relative to the workdir: %s", filePath)
 	}
 	clean := filepath.Clean(filePath)
-	if strings.HasPrefix(clean, "..") {
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("file path escapes workdir: %s", filePath)
 	}
 
@@ -466,8 +466,11 @@ func (r *Repository) saveState(ctx context.Context, env *environment.Environment
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	tmpPath := f.Name()
+	// Always remove the temp file once the notes command has consumed it.
+	defer os.Remove(tmpPath)
 	if _, err := f.Write(state); err != nil {
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -475,7 +478,7 @@ func (r *Repository) saveState(ctx context.Context, env *environment.Environment
 	}
 
 	return r.lockManager.WithLock(ctx, LockTypeNotes, func() error {
-		_, err = RunGitCommand(ctx, worktreePath, "notes", "--ref", gitNotesStateRef, "add", "-f", "-F", f.Name())
+		_, err = RunGitCommand(ctx, worktreePath, "notes", "--ref", gitNotesStateRef, "add", "-f", "-F", tmpPath)
 		return err
 	})
 }
